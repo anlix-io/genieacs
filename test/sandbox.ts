@@ -2,6 +2,7 @@ import test from "ava";
 import * as vm from "vm";
 import { run } from "../lib/sandbox";
 import { SessionContext } from "../lib/types";
+import { IterationMapCache } from "../lib/iteration-map";
 
 const timestamp = 123;
 const deviceId = "device-id";
@@ -66,6 +67,71 @@ test("getChosenWan rejects unsafe WAN paths", async (t) => {
 
 test("getChosenWan requires sandbox initialization", async (t) => {
   const result = await runScript("getChosenWan()", sessionContext(false));
+
+  t.regex(result.fault.message, /Sandbox not initialized/);
+});
+
+test("getNextFirmwareVersion requests product class and version", async (t) => {
+  const ctx = {
+    timestamp: 123,
+    deviceId: "device-id",
+    extensionsCache: {},
+    customScriptInfo: {
+      initialized: true,
+      isDebug: true,
+      scriptTag: "t",
+      mac: "AA",
+      messages: [],
+      auditMessages: [],
+      executionCache: new IterationMapCache(),
+    },
+    deviceData: null,
+  } as unknown as SessionContext;
+
+  const script = new vm.Script(
+    `"use strict";(function(){\n` +
+      `getNextFirmwareVersion();\n` +
+      `})();`,
+  );
+  const result = await run(
+    script,
+    { args: ["PERIODIC", JSON.stringify({ scriptTag: "t", isDebug: true })] },
+    ctx,
+    0,
+    0,
+    0,
+  );
+
+  // Each pass issues a single read, and the sandbox defers until the ACS has
+  // answered. The first read detects the data model.
+  t.is(result.fault, null);
+  t.is(result.done, false);
+  t.deepEqual(
+    (result.declare ?? []).map((d: any) => String(d.path)),
+    ["InternetGatewayDevice.ManagementServer.URL"],
+  );
+});
+
+test("getNextFirmwareVersion requires sandbox initialization", async (t) => {
+  const script = new vm.Script(
+    `"use strict";(function(){\n` +
+      `getNextFirmwareVersion();\n` +
+      `})();`,
+  );
+  const result = await run(
+    script,
+    { args: ["PERIODIC", JSON.stringify({ scriptTag: "t", isDebug: true })] },
+    {
+      timestamp: 123,
+      deviceId: "device-id",
+      extensionsCache: {},
+      customScriptInfo: undefined,
+      deviceData: null,
+    } as unknown as SessionContext,
+    0,
+    0,
+    0,
+  );
 
   t.regex(result.fault.message, /Sandbox not initialized/);
 });
