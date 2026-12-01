@@ -1302,6 +1302,108 @@ export function getTr069Wan(): string | undefined {
 }
 
 /**
+ * Return the version of the next firmware to install for this device, given
+ * the firmware version it is currently running.
+ *
+ * Firmwares form an upgrade chain per vendor/model through the `next_version`
+ * pointer set in Flashman, so a CPE several versions behind is upgraded one
+ * step at a time.
+ *
+ * @param {string} [currentVersion] - Version currently installed. Defaults to
+ * the SoftwareVersion reported by the device.
+ * @returns The next firmware version, or undefined when the chain ends here.
+ * @throws {Error} If the sandbox is not initialized or the response is invalid.
+ */
+export function getNextFirmwareVersion(
+  currentVersion?: string,
+): string | undefined {
+  if (!state.sessionContext.customScriptInfo?.initialized)
+    throw new Error("getNextFirmwareVersion: Sandbox not initialized");
+
+  const acsId = state.sessionContext.deviceId;
+  const callIndex = `${SandboxDate.now(null, null)}${acsId}`;
+
+  const isIGDModel = (declare(
+    "InternetGatewayDevice.ManagementServer.URL",
+    { value: 1 },
+    {},
+  ) as {
+    value?: [boolean | number | string, string];
+  })?.value;
+  const prefix = isIGDModel ? "InternetGatewayDevice" : "Device";
+
+  const productClass = (declare(
+    "DeviceID.ProductClass",
+    { value: 1 },
+    {},
+  ) as {
+    value?: [boolean | number | string, string];
+  })?.value?.[0];
+
+  if (!productClass || typeof productClass !== "string") {
+    ferror(
+      `Unable to determine the product class of the device ${acsId}. ` +
+        `Cannot get the next firmware version.`,
+    );
+    return undefined;
+  }
+
+  let version = currentVersion;
+  if (version === undefined) {
+    const declared = (declare(
+      `${prefix}.DeviceInfo.SoftwareVersion`,
+      { value: 1 },
+      {},
+    ) as {
+      value?: [boolean | number | string, string];
+    });
+    version = (typeof declared?.value?.[0] === "string")
+      ? `${declared.value[0]}`
+      : undefined;
+  }
+
+  if (!version || typeof version !== "string") {
+    flog(
+      `Could not determine the current firmware version for ${productClass}, ` +
+        `skipping next firmware lookup`,
+    );
+    return undefined;
+  }
+
+  const response: unknown = ext(
+    "flashman-api",
+    "getNextFirmwareVersion",
+    JSON.stringify({ productClass: productClass, version: version, acsId }),
+    callIndex,
+  );
+
+  if (!response || typeof response !== "object")
+    throw new Error("getNextFirmwareVersion: Invalid response from Flashman");
+
+  const resp = response as Record<string, unknown>;
+
+  if (resp.success !== true) {
+    flog(
+      `Could not get the next firmware version for ${productClass} ` +
+        `${version}: ${resp.message ?? "unknown error"}`,
+    );
+    return undefined;
+  }
+
+  const next = resp.version;
+  if (next === undefined || next === null || next === "")
+    return undefined;
+
+  if (typeof next !== "string")
+    throw new Error(
+      "getNextFirmwareVersion: Invalid version returned by Flashman: " +
+        `${next}`,
+    );
+
+  return next;
+}
+
+/**
  * Sends a request to Flashman to inform that a script with the provided tag has
  * been run.
  *
@@ -1548,6 +1650,9 @@ Object.defineProperty(context, "init", { value: init });
 Object.defineProperty(context, "updateFirmware", { value: updateFirmware });
 Object.defineProperty(context, "getChosenWan", { value: getChosenWan });
 Object.defineProperty(context, "getTr069Wan", { value: getTr069Wan });
+Object.defineProperty(context, "getNextFirmwareVersion", {
+  value: getNextFirmwareVersion,
+});
 
 // Monkey-patch Math.random() to make it deterministic
 context.random = random;
