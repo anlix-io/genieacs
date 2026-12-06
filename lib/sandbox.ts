@@ -1304,9 +1304,9 @@ export function getTr069Wan(): string | undefined {
  * Return the version of the next firmware to install for this device, given
  * the firmware version it is currently running.
  *
- * Firmwares form an upgrade chain per vendor/model through the `next_version`
- * pointer set in Flashman, so a CPE several versions behind is upgraded one
- * step at a time.
+ * Firmwares form an upgrade chain per model through the `next_version` pointer
+ * set in Flashman, so a CPE several versions behind is upgraded one step at a
+ * time.
  *
  * @param {string} [currentVersion] - Version currently installed. Defaults to
  * the SoftwareVersion reported by the device.

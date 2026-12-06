@@ -882,12 +882,10 @@ const getNextFirmwareVersion = async function(args, callback) {
     return callback(null, toReturn);
   }
 
-  // Call Flashman
+  // Call Flashman. The chain is keyed by product class and version only, so no
+  // vendor is sent.
   let route = `product-class/${encodeURIComponent(params.productClass)}` +
     `/version/${encodeURIComponent(params.version)}/next-firmware`;
-  if (params.vendor) {
-    route += `?vendor=${encodeURIComponent(params.vendor)}`;
-  }
   let response = await sendFlashmanRequest('GET', route, {});
 
   if (!response || !response.data) {
