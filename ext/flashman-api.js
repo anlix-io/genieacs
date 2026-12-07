@@ -822,6 +822,93 @@ const getFirmwareFile = async function(args, callback) {
   return callback(null, cacheGetFirmwareFileDATA);
 };
 
+let cacheGetNextFirmwareVersionIDX = '';
+let cacheGetNextFirmwareVersionDATA = {};
+/**
+ * Calls Flashman to get the next firmware version for a device, based on the
+ * version it is currently running.
+ *
+ * Firmwares form an upgrade chain per vendor/model through the `next_version`
+ * pointer, so a CPE several versions behind is upgraded one step at a time.
+ *
+ * @param {array<object|string>} args - Array of objects with the arguments.
+ * @param {function|undefined} callback - Callback function.
+ *
+ * @return {any} - The result of the callback called with the result of what
+ * Flashman returns after the call or an object with success and message.
+ */
+const getNextFirmwareVersion = async function(args, callback) {
+  let params;
+  let callidx = 0;
+
+  // If callback not defined, define a simple one
+  if (!callback) {
+    callback = (_arg1, arg2) => {
+      return arg2;
+    };
+  }
+
+  // Try to parse the arguments
+  try {
+    params = JSON.parse(args[0]);
+    callidx = args[1];
+  } catch (error) {
+    const toReturn = {
+      success: false,
+      message: 'Invalid JSON',
+      version: null,
+      filename: null,
+    };
+    return callback(null, toReturn);
+  }
+
+  // Avoid call to flashman twice from provision, check if data is valid
+  if (
+    cacheGetNextFirmwareVersionIDX === callidx &&
+    cacheGetNextFirmwareVersionDATA &&
+    cacheGetNextFirmwareVersionDATA.message
+  ) {
+    return callback(null, cacheGetNextFirmwareVersionDATA);
+  }
+
+  // Check if params is valid
+  if (!params || !params.productClass || !params.version) {
+    const toReturn = {
+      success: false,
+      message: 'Incomplete arguments',
+      version: null,
+      filename: null,
+    };
+    return callback(null, toReturn);
+  }
+
+  // Call Flashman. The chain is keyed by product class and version only, so no
+  // vendor is sent.
+  let route = `product-class/${encodeURIComponent(params.productClass)}` +
+    `/version/${encodeURIComponent(params.version)}/next-firmware`;
+  let response = await sendFlashmanRequest('GET', route, {});
+
+  if (!response || !response.data) {
+    cacheGetNextFirmwareVersionIDX = callidx;
+    cacheGetNextFirmwareVersionDATA = {
+      success: false,
+      message: 'Error contacting Flashman',
+      version: null,
+      filename: null,
+    };
+    return callback(null, cacheGetNextFirmwareVersionDATA);
+  }
+
+  cacheGetNextFirmwareVersionIDX = callidx;
+  cacheGetNextFirmwareVersionDATA = {
+    success: true,
+    message: 'OK',
+    version: response.data.nextVersion || null,
+    filename: response.data.filename || null,
+  };
+  return callback(null, cacheGetNextFirmwareVersionDATA);
+};
+
 let cacheSendCustomScriptEventIDX = '';
 let cacheSendCustomScriptEventDATA = {};
 /**
@@ -967,5 +1054,6 @@ exports.getChosenWan = getChosenWan;
 exports.getTr069Wan = getTr069Wan;
 exports.getMACField = getMACField;
 exports.getFirmwareFile = getFirmwareFile;
+exports.getNextFirmwareVersion = getNextFirmwareVersion;
 exports.sendCustomScriptEvent = sendCustomScriptEvent;
 exports.sendCustomScriptExecutionRequest = sendCustomScriptExecutionRequest;
